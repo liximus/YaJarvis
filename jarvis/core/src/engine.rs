@@ -10960,6 +10960,67 @@ end}"#).unwrap();
     }
 
     #[cfg(feature = "lua")]
+    #[tokio::test]
+    async fn plugin_rephrase_uses_current_profile_settings_only_when_requested() {
+        use crate::plugins::Rephrase;
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("jarvis-rephrase-{}", crate::settings::rand_hex(6)));
+        let plugin = dir.join("plugins/echo-model");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(plugin.join("plugin.json"), serde_json::json!({
+            "id":"echo-model", "name":"Test", "version":"1", "category":"assistant",
+            "kind":"lua", "main":"main.lua", "provides":["llm"]
+        }).to_string()).unwrap();
+        fs::write(plugin.join("main.lua"), r#"return {chat=function(req)
+            assert(#req.messages == 2 and #req.tools == 0)
+            if req.messages[2].content == 'boom' then error('secret:' .. req.messages[1].content) end
+            assert(req.messages[2].content == 'text')
+            local prompt = req.messages[1].content
+            if prompt == 'task' then return req.model end
+            return req.model .. ':' .. string.match(prompt, '^[^\n]+')
+        end}"#).unwrap();
+        let e = new_test_engine(&dir);
+        e.host.load().await;
+        e.store.update::<std::io::Error>(|s| {
+            s.profiles = vec![
+                super::Profile {
+                    id: "first".into(), name: "Джарвис".into(), mode: "classic".into(), llm_engine: "echo-model".into(),
+                    llm_model: "first".into(), prompt: "first".into(), ..Default::default()
+                },
+                super::Profile {
+                    id: "second".into(), name: "Ника".into(), mode: "classic".into(), llm_engine: "echo-model".into(),
+                    llm_model: "second".into(), prompt: "second".into(), ..Default::default()
+                },
+                super::Profile {
+                    id: "builtin".into(), name: "Орион".into(), mode: "classic".into(), llm_engine: "echo-model".into(),
+                    llm_model: "builtin".into(), prompt: "jarvis".into(), ..Default::default()
+                },
+            ];
+            s.prompts = ["first", "second"].map(|id| crate::settings::Prompt {
+                id: id.into(), name: id.into(), text: format!("{id}Style")
+            }).into();
+            s.active = "first".into();
+            Ok(())
+        }).unwrap();
+        let ask_text = |id: Option<&str>, use_persona, text: &str| crate::llm::rephrase(&e, Rephrase {
+            profile: id.map(str::to_owned), use_persona, prompt: "task".into(), text: text.into()
+        });
+        assert_eq!(ask_text(None, false, "text").await.unwrap(), "first");
+        assert_eq!(ask_text(Some("second"), false, "text").await.unwrap(), "second");
+        assert_eq!(ask_text(Some("second"), true, "text").await.unwrap(), "second:secondStyle");
+        e.store.update::<std::io::Error>(|s| { s.prompts[1].text = "updated".into(); Ok(()) }).unwrap();
+        assert_eq!(ask_text(Some("second"), true, "text").await.unwrap(), "second:updated");
+        assert!(ask_text(Some("builtin"), true, "text").await.unwrap().contains("Ты — «Орион»"));
+        let masked = ask_text(Some("second"), true, "boom").await.unwrap_err();
+        assert!(!masked.contains("updated") && !masked.contains("secret"));
+        assert!(ask_text(Some("deleted"), false, "text").await.unwrap_err().contains("не найден"));
+        assert!(ask_text(Some("deleted"), true, "text").await.unwrap_err().contains("не найден"));
+        assert_eq!(e.store.get().active, "first");
+        e.host.stop_all().await;
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(all(target_os = "linux", feature = "lua"))]
     #[tokio::test(flavor = "multi_thread")]
     async fn plugin_listen_starts_selected_profile_without_changing_active() {
         use std::{fs, time::{Duration, Instant}};

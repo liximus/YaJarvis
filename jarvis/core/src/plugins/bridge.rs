@@ -383,7 +383,17 @@ impl Host {
                 if prompt.is_empty() || text.is_empty() || prompt.len() > 8192 || text.len() > 8192 {
                     return Err("Нужны инструкция и текст до 8 КБ каждый".into());
                 }
-                (self.hooks.rephrase)(prompt.into(), text.into()).await.map(Value::String)
+                let use_persona = match params.get("use_persona") {
+                    None => false,
+                    Some(v) => v.as_bool().ok_or("use_persona должен быть true или false")?,
+                };
+                if use_persona && !has("dialog.persona") {
+                    return Err("Для характера ассистента нужно разрешение dialog.persona".into());
+                }
+                (self.hooks.rephrase)(super::Rephrase {
+                    prompt: prompt.into(), text: text.into(),
+                    profile: profile_id(&params)?.map(str::to_owned), use_persona,
+                }).await.map(Value::String)
             }
             "dialog.announce" | "dialog.cancel_announcement" if has("say") && has("dialog") => {
                 let cancel = method == "dialog.cancel_announcement";
@@ -641,6 +651,33 @@ mod tests {
                 {"id": "p2", "name": "Орион", "active": false}
             ]))
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn rephrase_needs_separate_permission_for_persona() {
+        let dir = std::env::temp_dir().join(crate::settings::rand_hex(8));
+        let host = Host::new(dir.clone(), super::super::Hooks {
+            rephrase: Box::new(|req| Box::pin(async move {
+                Ok(format!("{}:{}", req.profile.as_deref().unwrap_or("active"), req.use_persona))
+            })),
+            ..Default::default()
+        });
+        let mut m = Manifest { permissions: vec!["dialog.rephrase".into()], ..Default::default() };
+        let mut args = json!({"prompt":"Сократи", "text":"Доброе утро"});
+        let method = "dialog.rephrase";
+        assert_eq!(host.plugin_rpc(&m, method, args.clone()).await, Ok(json!("active:false")));
+        args["profile"] = json!("p2");
+        assert_eq!(host.plugin_rpc(&m, method, args.clone()).await, Ok(json!("p2:false")));
+        args["use_persona"] = json!(true);
+        assert!(host.plugin_rpc(&m, method, args.clone()).await.unwrap_err().contains("dialog.persona"));
+        m.permissions.push("dialog.persona".into());
+        assert_eq!(host.plugin_rpc(&m, method, args.clone()).await, Ok(json!("p2:true")));
+        args["use_persona"] = json!("false");
+        assert!(host.plugin_rpc(&m, method, args.clone()).await.is_err());
+        args["use_persona"] = json!(false);
+        args["profile"] = json!("");
+        assert!(host.plugin_rpc(&m, method, args).await.is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 
