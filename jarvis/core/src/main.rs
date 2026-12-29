@@ -500,7 +500,7 @@ fn info(store: &settings::Store) -> Value {
         let p = s.active_profile();
         json!({"city": s.city, "timezone": s.timezone, "room": s.speaker_room, "language": s.language,
                "model": hardware::station_model().id, "assistant": p.name, "voice_command_profile": true,
-               "dialog_prompt": true, "dialog_prompt_options": true,
+               "dialog_prompt": true, "dialog_prompt_options": true, "dialog_listen_profile": true,
                "dialog_rephrase": true, "dialog_cancel_announcement": true, "profiles_list": true, "journal_append": true, "notify": true})
     })
 }
@@ -624,8 +624,8 @@ async fn run(f: Flags, store: settings::Store) {
             },
             listen: {
                 let cell = engine_cell.clone();
-                Box::new(move |id| {
-                    cell.get().and_then(std::sync::Weak::upgrade).ok_or("Движок ещё запускается")?.listen_by_plugin(id)
+                Box::new(move |id, profile| {
+                    cell.get().and_then(std::sync::Weak::upgrade).ok_or("Движок ещё запускается")?.listen_by_plugin(id, profile)
                 })
             },
             dialog_close: {

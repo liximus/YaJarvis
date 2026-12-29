@@ -10,6 +10,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Отсутствие поля сохраняет старое поведение. Ошибочный ID не означает основной профиль.
+fn profile_id(params: &Value) -> Result<Option<&str>, String> {
+    match params.get("profile") {
+        None => Ok(None),
+        Some(Value::String(id)) if !id.trim().is_empty() => Ok(Some(id)),
+        _ => Err("Нужен непустой ID профиля".into()),
+    }
+}
+
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 pub const MIN_TIMEOUT: Duration = Duration::from_secs(1);
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(60);
@@ -391,7 +400,7 @@ impl Host {
                 (self.hooks.announce)(params).await
             }
             "dialog.listen" if has("dialog") && has("dialog.listen") => {
-                (self.hooks.listen)(&m.id).map(Value::Bool)
+                (self.hooks.listen)(&m.id, profile_id(&params)?).map(Value::Bool)
             }
             "journal.append" if has("journal.write") => {
                 let text = params["text"].as_str().ok_or("Нужен текст записи")?;
@@ -594,12 +603,18 @@ mod tests {
     async fn speaking_does_not_grant_permission_to_start_a_conversation() {
         let dir = std::env::temp_dir().join(crate::settings::rand_hex(8));
         let host = Host::new(dir.clone(), super::super::Hooks {
-            listen: Box::new(|id| Ok(id == "bb")),
+            listen: Box::new(|id, profile| Ok(id == "bb" && profile.is_none_or(|selected| selected == "second"))),
             ..Default::default()
         });
         let mut plugin = Manifest { id: "bb".into(), permissions: vec!["say".into(), "dialog".into()], ..Default::default() };
         assert!(host.plugin_rpc(&plugin, "dialog.listen", Value::Null).await.is_err());
+        assert!(host.plugin_rpc(&plugin, "dialog.listen", json!({"profile":"second"})).await.is_err());
         plugin.permissions.push("dialog.listen".into());
+        for bad in [Value::Null, json!("  "), json!(3)] {
+            assert!(host.plugin_rpc(&plugin, "dialog.listen", json!({"profile":bad})).await.is_err());
+        }
+        assert_eq!(host.plugin_rpc(&plugin, "dialog.listen", json!({"profile":"second"})).await, Ok(json!(true)));
+        assert_eq!(host.plugin_rpc(&plugin, "dialog.listen", json!({"profile":"other"})).await, Ok(json!(false)));
         let args = json!({"prompt":"Коротко", "text":"Второй вариант"});
         assert!(host.plugin_rpc(&plugin, "dialog.rephrase", args).await.unwrap_err().contains("недоступен плагину"));
         assert_eq!(host.plugin_rpc(&plugin, "dialog.listen", Value::Null).await, Ok(json!(true)));
