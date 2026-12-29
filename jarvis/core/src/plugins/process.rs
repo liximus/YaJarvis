@@ -236,6 +236,7 @@ async fn launch_rpc(
     let callback = port.as_ref().map(Arc::downgrade);
     let streams = manifest.provides("llm_stream").then(|| Arc::new(super::llm_stream::Streams::default()));
     let deltas = streams.clone();
+    let capture_allowed = host.upgrade().is_some_and(|h| h.dialog_capture_allowed(&manifest.id));
     let peer = Peer::open(
         output,
         input,
@@ -264,6 +265,7 @@ async fn launch_rpc(
         let allowed = manifest.permissions.iter().any(|p| p == "dialog.persona")
             && manifest.permissions.iter().any(|p| p == "dialog.rephrase");
         fields.insert("dialog_use_persona".into(), json!(allowed));
+        fields.insert("dialog_capture_allowed".into(), json!(capture_allowed));
     }
     let init = peer
         .call(

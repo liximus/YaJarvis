@@ -294,7 +294,10 @@ impl Vm {
         }
         let commands = exports.get::<Option<Function>>("command")?.is_some();
         let voice_command = exports.get::<Option<Function>>("voice_command")?.is_some();
-        if voice_command != (!m.wake_phrase.is_empty() || !m.command_prefixes.is_empty()) {
+        let wants_voice_route = !m.wake_phrase.is_empty()
+            || !m.command_prefixes.is_empty()
+            || m.permissions.iter().any(|p| p == "dialog.capture");
+        if voice_command != wants_voice_route {
             return Err(mlua::Error::external("Для голосового маршрута нужна функция voice_command"));
         }
         if (commands || voice_command) && !m.permissions.iter().any(|p| p == "commands") {

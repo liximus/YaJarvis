@@ -816,6 +816,8 @@ pub struct PluginState {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dialog_tools_allowed: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dialog_capture_allowed: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dialog_prompt_allowed: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dialog_start_allowed: bool,
@@ -844,7 +846,7 @@ pub struct PluginState {
 
 impl Default for PluginState {
     fn default() -> Self {
-        PluginState { dialog_memory_allowed: false, dialog_tools_allowed: false, dialog_prompt_allowed: false, dialog_start_allowed: false, approved_prefixes: Vec::new(), wake_access: None, removed: false, enabled: true, source: "file".into(), official: false, installed_at: now_rfc3339(), auto_update: false, access_note: String::new(), verified: String::new(), settings: Map::new() }
+        PluginState { dialog_memory_allowed: false, dialog_tools_allowed: false, dialog_capture_allowed: false, dialog_prompt_allowed: false, dialog_start_allowed: false, approved_prefixes: Vec::new(), wake_access: None, removed: false, enabled: true, source: "file".into(), official: false, installed_at: now_rfc3339(), auto_update: false, access_note: String::new(), verified: String::new(), settings: Map::new() }
     }
 }
 
@@ -1288,6 +1290,7 @@ pub struct Host {
     pub catalog: catalog::Cache,
     wake_training_cached: AtomicBool,
     pub(crate) wake_access_active: AtomicBool,
+    pub(super) capture: Mutex<Option<dialog_access::CaptureLease>>,
     self_weak: std::sync::OnceLock<std::sync::Weak<Host>>,
     builtins: Mutex<BTreeMap<String, Arc<builtin::Builtin>>>,
     tts_clients: Mutex<BTreeMap<String, (Value, reqwest::Client)>>,
@@ -1370,6 +1373,7 @@ impl Host {
             catalog: catalog::Cache::default(),
             wake_training_cached: AtomicBool::new(false),
             wake_access_active: AtomicBool::new(false),
+            capture: Mutex::new(None),
             self_weak: std::sync::OnceLock::new(),
             builtins: Mutex::default(),
             tts_clients: Mutex::default(),
@@ -1829,6 +1833,7 @@ impl Host {
                 (self.hooks.event)(&manifest, "exit", Value::Null);
             }
         }
+        self.clear_capture_for(id);
         self.tts_clients.lock().unwrap().remove(id);
         self.tts_stream_plugins.lock().unwrap().remove(id);
         if vpn {
@@ -2863,6 +2868,7 @@ impl Host {
                 o.insert("dialog_prompt_allowed".into(), st.dialog_prompt_allowed.into());
                 o.insert("dialog_memory_allowed".into(), st.dialog_memory_allowed.into());
                 o.insert("dialog_tools_allowed".into(), st.dialog_tools_allowed.into());
+                o.insert("dialog_capture_allowed".into(), st.dialog_capture_allowed.into());
                 o.insert("running".into(), rt.as_ref().is_some_and(Runtime::running).into());
                 o.insert("auto_update".into(), st.auto_update.into());
                 if !st.access_note.is_empty() {

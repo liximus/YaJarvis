@@ -89,6 +89,8 @@ fn describe(right: &str, rust: bool) -> Option<(&'static str, Level, &'static st
         "dialog.tools" => ("dialog.tools", Danger, "Инструменты ассистента", "Может использовать инструменты ассистента в разговоре со своим стилем, включая действия сторонних плагинов. Включается отдельно"),
         "dialog.persona" => ("dialog.persona", Danger, "Характер ассистента",
             "Может попросить модель отвечать в характере выбранного профиля. Модель получит описание характера и может повторить его в ответе плагину"),
+        "dialog.capture" => ("dialog.capture", Danger, "Временный приоритет команд",
+            "Во время своего сценария может перехватывать ваши голосовые фразы раньше основного ассистента. Заработает, только когда вы разрешите это на странице плагина"),
         "dialog.context" => ("dialog.context", Danger, "Ваши слова", "Получает текст ваших фраз и знает, узнала ли колонка ваш голос"),
         "dialog.complete" => ("dialog.complete", Info, "Ответ с задержкой", "Может вернуться с результатом позже"),
         "journal.write" => ("journal.write", Warn, "Записи в ленту чата", "Может добавлять в чат веб-панели заметки со своим именем. Они не попадают в историю и память ассистента"),
@@ -259,6 +261,7 @@ fn needed(first: &str, second: Option<&str>) -> Option<&'static str> {
         ("audio", Some("speaker_volume" | "sync_volume")) => "speaker.volume.sync",
         ("music", Some("spectrum")) => "spectrum",
         ("dialog", Some("start")) => "dialog.start",
+        ("dialog", Some("capture" | "release")) => "dialog.capture",
         ("dialog", Some("close" | "active")) => "dialog",
         ("journal", Some("append")) => "journal.write",
         _ => return None,
@@ -326,7 +329,7 @@ const TRACES: &[(&str, Level, &str, &str, &[&str])] = &[
 /// Вызовы ядра, по которым видно необъявленное право.
 const CALLS: &[(&str, &str)] = &[
     ("plugins.call", "plugins"), ("profiles.list", "profiles.read"), ("dialog.start", "dialog.start"), ("dialog.listen", "dialog.listen"),
-    ("dialog.announce", "say"), ("dialog.rephrase", "dialog.rephrase"), ("led.rgb.set", "led.rgb"),
+    ("dialog.capture", "dialog.capture"), ("dialog.announce", "say"), ("dialog.rephrase", "dialog.rephrase"), ("led.rgb.set", "led.rgb"),
     ("journal.append", "journal.write"),
     ("notify.add", "notify"), ("notify.cancel", "notify"),
 ];
@@ -637,5 +640,15 @@ mod tests {
         assert_eq!(extra.access[0].level, Warn);
         let undeclared = scan(&old, &[("main.lua", b"local p = jarvis.profiles.list()")]);
         assert_eq!(ids(&undeclared.found), ["undeclared.profiles.read"]);
+    }
+
+    #[test]
+    fn capture_is_new_access_for_an_existing_commands_plugin() {
+        let old = manifest("rust", &["commands", "dialog"]);
+        let mut new = old.clone();
+        new.permissions.push("dialog.capture".into());
+        let extra = wider(&scan(&old, &[]), &scan(&new, &[]));
+        assert_eq!(ids(&extra.access), ["dialog.capture"]);
+        assert_eq!(extra.access[0].level, Danger);
     }
 }
