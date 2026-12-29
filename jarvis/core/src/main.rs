@@ -459,7 +459,8 @@ fn info(store: &settings::Store) -> Value {
     store.with(|s| {
         let p = s.active_profile();
         json!({"city": s.city, "timezone": s.timezone, "room": s.speaker_room, "language": s.language,
-               "model": hardware::station_model().id, "assistant": p.name, "dialog_prompt": true, "dialog_rephrase": true, "dialog_cancel_announcement": true})
+               "model": hardware::station_model().id, "assistant": p.name, "dialog_prompt": true,
+               "dialog_listen_profile": true, "dialog_rephrase": true, "dialog_cancel_announcement": true})
     })
 }
 
@@ -564,8 +565,8 @@ async fn run(f: Flags, store: settings::Store) {
             },
             listen: {
                 let cell = engine_cell.clone();
-                Box::new(move |id| {
-                    cell.get().and_then(std::sync::Weak::upgrade).ok_or("Движок ещё запускается")?.listen_by_plugin(id)
+                Box::new(move |id, profile| {
+                    cell.get().and_then(std::sync::Weak::upgrade).ok_or("Движок ещё запускается")?.listen_by_plugin(id, profile)
                 })
             },
             dialog_close: {
