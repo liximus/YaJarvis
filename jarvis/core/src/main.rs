@@ -459,7 +459,8 @@ fn info(store: &settings::Store) -> Value {
     store.with(|s| {
         let p = s.active_profile();
         json!({"city": s.city, "timezone": s.timezone, "room": s.speaker_room, "language": s.language,
-               "model": hardware::station_model().id, "assistant": p.name, "dialog_prompt": true, "dialog_rephrase": true, "dialog_cancel_announcement": true})
+               "model": hardware::station_model().id, "assistant": p.name, "dialog_prompt": true,
+               "dialog_rephrase": true, "dialog_cancel_announcement": true, "profiles_list": true})
     })
 }
 
@@ -591,7 +592,18 @@ async fn run(f: Flags, store: settings::Store) {
                     e.start_dialog_by_plugin(plugin, text, prompt)
                 })
             },
-            info: Box::new(move || info(&st)),
+            info: {
+                let st = st.clone();
+                Box::new(move || info(&st))
+            },
+            profiles: Box::new(move || {
+                st.with(|s| {
+                    s.profiles
+                        .iter()
+                        .map(|p| json!({"id": p.id, "name": p.name, "active": p.id == s.active}))
+                        .collect()
+                })
+            }),
             ask: {
                 let cell = engine_cell.clone();
                 Box::new(move |plugin_id, text, speak| {
