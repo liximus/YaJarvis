@@ -459,7 +459,7 @@ fn info(store: &settings::Store) -> Value {
     store.with(|s| {
         let p = s.active_profile();
         json!({"city": s.city, "timezone": s.timezone, "room": s.speaker_room, "language": s.language,
-               "model": hardware::station_model().id, "assistant": p.name, "dialog_prompt": true, "dialog_rephrase": true, "dialog_cancel_announcement": true})
+               "model": hardware::station_model().id, "assistant": p.name, "dialog_prompt": true, "dialog_rephrase": true, "dialog_cancel_announcement": true, "journal_append": true})
     })
 }
 
@@ -589,6 +589,13 @@ async fn run(f: Flags, store: settings::Store) {
                 Box::new(move |plugin, text, prompt| {
                     let e = cell.get().and_then(std::sync::Weak::upgrade).ok_or("unavailable")?;
                     e.start_dialog_by_plugin(plugin, text, prompt)
+                })
+            },
+            journal_append: {
+                let cell = engine_cell.clone();
+                Box::new(move |plugin_id, plugin_name, label, text| {
+                    let e = cell.get().and_then(std::sync::Weak::upgrade).ok_or("Движок ещё запускается")?;
+                    e.journal.append_plugin(plugin_id, plugin_name, label, text)
                 })
             },
             info: Box::new(move || info(&st)),
